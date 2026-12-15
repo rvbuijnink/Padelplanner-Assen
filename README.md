@@ -6,7 +6,7 @@ Een kleine Netlify-site waarmee een groep padelspelers hun niveau, gewenste tege
 
 - **Inloggen met een account** (Netlify Identity): account maken met naam, e-mailadres en wachtwoord, inloggen, wachtwoord vergeten en uitnodigingen. Elke speler hoort bij één account en elke naam kan maar door één speler worden gebruikt; je kunt alleen je eigen instellingen en beschikbaarheid aanpassen. Spelers worden niet op naam aan een account gekoppeld, zodat niemand de plek van een ander kan overnemen.
 
-- **Vaste instellingen** per speler (één keer invullen, altijd aan te passen): je naam, 06-nummer (verplicht), speelsterkte (7,0 t/m 10,0 in stapjes van 0,1), met welk niveau je wilt spelen (een range van–tot), speelduur (1 uur en/of 1,5 uur), hoe vaak je wilt spelen (wanneer het lukt / om de week / iedere week / 2x per week / 3x per week), hoeveel tijd je minimaal wilt tussen twee partijen, per club ja of nee (minstens één ja), of je bereid bent de baan te boeken, en of je e-mails en de zondagse herinnering wilt krijgen.
+- **Vaste instellingen** per speler (één keer invullen, altijd aan te passen): je naam, 06-nummer (verplicht), speelsterkte (7,0 t/m 10,0 in stapjes van 0,1), met welk niveau je wilt spelen (een range van–tot), speelduur (1 uur en/of 1,5 uur), hoe vaak je wilt spelen (wanneer het lukt / om de week / iedere week / 2x per week / 3x per week), hoeveel tijd je minimaal wilt tussen twee partijen, per club ja of nee (minstens één ja), of je bereid bent de baan te boeken, en of je e-mails wilt krijgen.
 - **Beschikbaarheid per week**: per week invullen, vanaf volgende week tot het einde van de periode waarin je al een baan kunt reserveren. De site plant minstens een week vooruit, dus deze week en eerdere weken worden niet meer getoond, en dagen die binnen een week vallen staan op *Te kort dag* en kun je niet invullen. Er wordt 31 dagen vooruit gekeken, de langste termijn waarop een club banen openzet (Peakz). Of een club een dag al open heeft, komt live van de club. Er is geen deadline: per week zie je of hij ingevuld is of nog open staat, en je kunt het altijd aanpassen. De automatische planner kijkt even ver vooruit. Per dag kies je met een schuifbalk je begintijd en eindtijd (07:00–23:00, per half uur), en eventueel meerdere tijden op één dag. Handig: "Neem over van vorige ingevulde week" en "Ik kan deze week niet".
 - **Standaardweek**: wie meestal op dezelfde momenten kan, vult één keer een standaardweek in. Die geldt automatisch voor elke week die de speler niet zelf invult (ook voor de automatische planner). Een afwijkende week pas je gewoon aan en sla je op.
 - **Zo begin je**: nieuwe spelers zien bovenaan *Geplande partijen* een checklist (instellingen opslaan → beschikbaarheid invullen → wachten op een uitnodiging). Die verdwijnt zodra de eerste twee stappen klaar zijn.
@@ -15,7 +15,7 @@ Een kleine Netlify-site waarmee een groep padelspelers hun niveau, gewenste tege
 - **Beschikbaarheid en overeenkomsten** (alleen beheerder): per dag wie wanneer kan (ingevuld of via de standaardweek), met speelsterkte, en de tijden waarop twee of meer spelers elkaar overlappen. Bij vier of meer staat erbij of er een viertal tussen zit dat qua niveau, speelduur en club past.
 - **Speelsterktes en wensen** (alleen beheerder): per speler de eigen speelsterkte, de range waarmee die wil spelen en met welke spelers dat van twee kanten past.
 - **Beste momenten** (alleen beheerder): zoekt momenten waarop minstens vier mensen kunnen die bij elkaar passen. Spelers passen bij elkaar als ze elkaars niveau accepteren, minstens één speelduur gemeen hebben en er een club is waar niemand van het viertal "Niet" heeft gekozen. Daarna wordt op prijs gesorteerd.
-- **Banen en prijzen**: vijf clubs (Peakz Padel Assen, ATV De Hertenkamp, Valley Padel Assen, Plaza Sportz Assen en, als laatste keus, Padel Rolde), alleen dubbelbanen, met status "vrij / bezet / nog niet boekbaar (opent over X dagen)" en prijs per baan en per persoon.
+- **Banen en prijzen**: vijf clubs (Peakz Padel Assen, ATV De Hertenkamp, Valley Padel Assen, Plaza Sportz Assen en, als laatste keus, Padel Rolde). Met tabbladen kies je *Dubbel · 1 uur*, *Dubbel · 1,5 uur*, *Enkel · 1 uur* of *Enkel · 1,5 uur* (op mobiel in twee rijen; de keuze wordt onthouden). Enkelbanen zijn er bij Valley en Peakz. De automatische planning gebruikt altijd dubbelbanen. Per club zie je met status "vrij / bezet / nog niet boekbaar (opent over X dagen)" en prijs per baan en per persoon.
 
 ## Partijen en e-mail
 
@@ -39,7 +39,7 @@ E-mail gaat bij voorkeur via **Brevo**: zet `BREVO_API_KEY` (API-sleutel uit Bre
 
 ## Koppeling met de clubs
 
-- **Live vrije banen** voor alle vijf de clubs. De functie `netlify/functions/banen.mts` (`/api/banen?datum=…&slot=19:00-22:00`) haalt per begintijd (elk half uur binnen de gekozen tijd) de vrije **dubbelbanen** met prijs op:
+- **Live vrije banen** voor alle vijf de clubs. De functie `netlify/functions/banen.mts` (`/api/banen?datum=…&slot=19:00-22:00`, met `&soort=enkel` voor enkelbanen) haalt per begintijd (elk half uur binnen de gekozen tijd) de vrije **dubbelbanen** (of enkelbanen) met prijs op:
   - Valley Padel Assen en Padel Rolde via RacketIQ;
   - Peakz Padel Assen via de openbare reserverings-API van Foys (ongeveer 4 weken vooruit);
   - Plaza Sportz Assen (3 weken vooruit) en ATV De Hertenkamp (2 weken vooruit) via de openbare clubpagina van KNLTB Meet & Play. Dit leest de pagina uit zoals een browser dat doet, en kan dus stuk gaan als Meet & Play hun site verandert; de site valt dan terug op de boekknop.
@@ -67,7 +67,6 @@ Alleen ingelogde spelers kunnen de site gebruiken; ze zien hun eigen gegevens en
 - `lib/mail.ts`: e-mail versturen (Gmail/SMTP, Brevo of Resend), met een wachtrij voor mails tussen 22:00 en 08:00
 - `lib/telefoon.ts`: 06-nummers opslaan en lezen via row level security
 - `netlify/functions/automatisch-plannen.mts`: draait elk uur; geeft verlopen uitnodigingen vrij, nodigt de volgende speler uit, stuurt de "gaat door"-mail en de herinnering op de dag zelf, en plant nieuwe potjes
-- `netlify/functions/herinnering-beschikbaarheid.mts`: draait op zondagavond; herinnert spelers aan open weken
 - `public/clubs.json`: vaste gegevens per club (naam, boekingspagina, annuleervoorwaarden); prijzen en vrije banen komen live
 - `netlify/functions/banen.mts`: live vrije banen (`/api/banen`)
 - `netlify/functions/api.mts`: `/api/spelers` (ophalen), `/api/profiel` (vaste instellingen), `/api/beschikbaarheid` (één week), `/api/standaardweek`, `/api/partijen` (geplande partijen en acties zoals bevestigen, afzeggen en geboekt), `/api/antwoord` en `/api/agenda` (links uit de e-mail), `/api/partijen/open` en `/api/partijen/meedoen` (momenten met drie spelers en een vrije baan, en *Ik speel mee en boek de baan*), `/api/overzicht` (beheer) en `/api/account` (account verwijderen)
