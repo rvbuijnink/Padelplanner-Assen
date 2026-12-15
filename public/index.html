@@ -188,6 +188,12 @@
   .rij > div { flex:1 1 200px; }
 
   /* Tabs */
+  .baansoort { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin:14px 0 6px; padding:4px; background:var(--veld); border:1px solid var(--lijn); border-radius:12px; }
+  .baansoort button { background:transparent; color:var(--zacht); border-color:transparent; padding:9px 8px; font-size:.92rem; line-height:1.25; min-height:44px; }
+  .baansoort button small { display:block; font-weight:500; font-size:.78rem; opacity:.85; }
+  .baansoort button:hover { color:var(--tekst); box-shadow:none; }
+  .baansoort button[aria-selected=true] { background:var(--card); border-color:var(--lijn); color:var(--accent); box-shadow:0 2px 8px -3px rgba(16,30,54,.2); }
+  @media (max-width:560px) { .baansoort { grid-template-columns:repeat(2, 1fr); } }
   nav.tabs { display:flex; gap:4px; flex-wrap:wrap; margin:16px 0 0; padding:4px; background:var(--veld); border:1px solid var(--lijn); border-radius:12px; }
   nav.tabs button { flex:1 1 auto; background:transparent; color:var(--zacht); border-color:transparent; padding:9px 14px; font-size:.94rem; }
   nav.tabs button:hover { color:var(--tekst); box-shadow:none; }
@@ -402,8 +408,7 @@
         <fieldset>
           <legend>E-mail</legend>
           <label class="optie"><input type="checkbox" id="mail-aan" checked> Stuur me uitnodigingen voor partijen per e-mail</label>
-          <label class="optie"><input type="checkbox" id="herinnering-aan" checked> Herinner me op zondagavond als ik mijn beschikbaarheid nog niet heb ingevuld</label>
-          <p class="hint">De site plant zelf partijen als vier spelers kunnen. Je krijgt dan een mail met <em>Ik doe mee</em> of <em>Kan toch niet</em>. Zonder e-mail zie je uitnodigingen alleen hier bij <em>Geplande partijen</em>. Op de dag van een partij krijg je een paar uur van tevoren nog een herinnering. Heb je een standaardweek, dan krijg je geen herinnering om in te vullen.</p>
+          <p class="hint">De site plant zelf partijen als vier spelers kunnen. Je krijgt dan een mail met <em>Ik doe mee</em> of <em>Kan toch niet</em>. Zonder e-mail zie je uitnodigingen alleen hier bij <em>Geplande partijen</em>. Op de dag van een partij krijg je een paar uur van tevoren nog een herinnering.</p>
         </fieldset>
         <button type="submit">Instellingen opslaan</button>
         <div class="melding" id="profiel-melding" role="status"></div>
@@ -499,8 +504,14 @@
           <div><label for="kies-van"><strong>Van</strong></label><select id="kies-van"></select></div>
           <div><label for="kies-tot"><strong>Tot</strong></label><select id="kies-tot"></select></div>
         </div>
-        <div class="scroll"><table class="banen" id="banen"></table></div>
-        <p class="hint">De goedkoopste boekbare club is gemarkeerd.</p>
+        <div class="baansoort" role="tablist" aria-label="Soort baan en speelduur">
+          <button type="button" role="tab" data-soort="dubbel" data-duur="60" aria-selected="true">Dubbel · 1 uur<small>4 spelers</small></button>
+          <button type="button" role="tab" data-soort="dubbel" data-duur="90" aria-selected="false">Dubbel · 1,5 uur<small>4 spelers</small></button>
+          <button type="button" role="tab" data-soort="enkel" data-duur="60" aria-selected="false">Enkel · 1 uur<small>2 spelers</small></button>
+          <button type="button" role="tab" data-soort="enkel" data-duur="90" aria-selected="false">Enkel · 1,5 uur<small>2 spelers</small></button>
+        </div>
+        <div class="scroll"><table class="banen" id="banen" role="tabpanel"></table></div>
+        <p class="hint">De goedkoopste boekbare club is gemarkeerd. De prijs per persoon is de baanprijs gedeeld door 4 (dubbel) of 2 (enkel). Enkelbanen zijn er niet bij elke club.</p>
         <p><a class="knop rustig" id="padelchecker" target="_blank" rel="noopener">Vergelijk vrije banen op Padelchecker ↗</a></p>
       </div>
     </section>
@@ -691,7 +702,6 @@
     $('mail-aan').checked = !r || r.mailAan !== false;
     $('boek-bereid').checked = !r || r.boekBereid !== false;
     $('telefoon').value = (r && r.telefoon) || lees('pp_telefoon');
-    $('herinnering-aan').checked = !r || r.herinneringAan !== false;
     clubs.forEach((c) => {
       const v = r ? P.voorkeurVan(r, c.id) : 'wel';
       document.querySelectorAll('input[name="club-' + c.id + '"]').forEach((i) => (i.checked = i.value === v));
@@ -1470,10 +1480,10 @@
 
   // ---- Live vrije banen (via /api/banen) ----
   const liveCache = new Map();
-  function haalLive(dag, slot) {
-    const key = dag + '|' + slot;
+  function haalLive(dag, slot, soort) {
+    const key = dag + '|' + slot + '|' + (soort || 'dubbel');
     if (!liveCache.has(key)) {
-      liveCache.set(key, fetch('/api/banen?datum=' + dag + '&slot=' + slot)
+      liveCache.set(key, fetch('/api/banen?datum=' + dag + '&slot=' + slot + (soort === 'enkel' ? '&soort=enkel' : ''))
         .then((r) => (r.ok ? r.json() : null)).catch(() => null)
         // Niet bewaren als een club niet bereikbaar was, zodat het de volgende keer opnieuw geprobeerd wordt.
         .then((d) => { if (!d || Object.values(d.clubs || {}).some((c) => !c.live)) liveCache.delete(key); return d; }));
@@ -1504,13 +1514,14 @@
   // Alleen RacketIQ kan datum, tijd en baan via de link invullen; bij de andere clubs open je de boekingspagina.
   const liveLink = (lv, dag, t) => !lv.diep ? lv.link : lv.link + '?date=' + dag + '&time=' + t.tijd + '&duration=' + t.duur + '&court=' + encodeURIComponent(t.baanId);
   const duurLabel = (d) => (String(d) === '60' ? '1 uur' : '1,5 uur');
-  function liveRegel(club, lv, dag) {
+  function liveRegel(club, lv, dag, soort) {
+    const enkel = soort === 'enkel', deel = enkel ? 2 : 4;
     if (lv.soort === 'fout') return [h('span', { class: 'let' }, 'live vrije banen konden nu niet worden opgehaald – klik op "Vernieuw" of kijk bij de club'), ' ', h('a', { class: 'knop rustig', href: lv.link, target: '_blank', rel: 'noopener' }, 'Naar ' + club.naam + ' ↗')];
-    if (lv.soort === 'vol') return [h('span', { class: 'st-te-laat' }, 'live: geen dubbelbaan vrij binnen deze tijd'), ' ', h('a', { class: 'knop rustig', href: lv.diep ? lv.link + '?date=' + dag : lv.link, target: '_blank', rel: 'noopener' }, 'Bekijk ' + club.naam + ' ↗')];
+    if (lv.soort === 'vol') return [h('span', { class: 'st-te-laat' }, 'live: geen ' + (enkel ? 'enkelbaan' : 'dubbelbaan') + ' vrij binnen deze tijd'), ' ', h('a', { class: 'knop rustig', href: lv.diep ? lv.link + '?date=' + dag : lv.link, target: '_blank', rel: 'noopener' }, 'Bekijk ' + club.naam + ' ↗')];
     if (lv.soort === 'nog-niet') return [h('span', { class: 'let' }, 'nog niet boekbaar' + (lv.boekbaarTot ? ' (nu boekbaar t/m ' + dagLabel(lv.boekbaarTot) + ')' : '')), ' ', h('a', { class: 'knop rustig', href: lv.link, target: '_blank', rel: 'noopener' }, 'Naar ' + club.naam + ' ↗')];
     return [h('span', { class: 'st-ingevuld' }, 'live vrij:'), h('div', { class: 'boekrij' }, lv.tijden.map((t) =>
       h('a', { class: 'knop', href: liveLink(lv, dag, t), target: '_blank', rel: 'noopener', title: t.aantal + (t.aantal === 1 ? ' baan' : ' banen') + ' vrij' },
-        t.tijd + ' · ' + duurLabel(t.duur) + ' · ' + euro(t.prijs / 4) + ' p.p.' + (t.aantal > 1 ? ' (' + t.aantal + ' banen)' : ''))))];
+        t.tijd + ' · ' + duurLabel(t.duur) + ' · ' + euro(t.prijs / deel) + ' p.p.' + (t.aantal > 1 ? ' (' + t.aantal + ' banen)' : ''))))];
   }
 
   // ---- Planner tonen ----
@@ -1563,15 +1574,39 @@
 
   // ---- Banenoverzicht ----
   let banenRun = 0;
+  // Gekozen tabblad (soort baan en speelduur); onthouden op dit apparaat.
+  let baanKeuze = (() => {
+    try { const k = JSON.parse(localStorage.getItem('baanKeuze') || 'null'); if (k && ['dubbel', 'enkel'].includes(k.soort) && ['60', '90'].includes(k.duur)) return k; } catch (e) {}
+    return null;
+  })();
+  document.querySelectorAll('.baansoort button').forEach((b) => b.addEventListener('click', () => {
+    baanKeuze = { soort: b.dataset.soort, duur: b.dataset.duur };
+    try { localStorage.setItem('baanKeuze', JSON.stringify(baanKeuze)); } catch (e) {}
+    toonBanen();
+  }));
+  // Pijltjestoetsen tussen de tabbladen.
+  $('deel-banen').querySelector('.baansoort').addEventListener('keydown', (e) => {
+    const knoppen = [...document.querySelectorAll('.baansoort button')];
+    const i = knoppen.indexOf(document.activeElement);
+    if (i < 0 || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const volgende = knoppen[(i + (e.key === 'ArrowRight' ? 1 : knoppen.length - 1)) % knoppen.length];
+    volgende.focus(); volgende.click();
+  });
   async function toonBanen() {
+    // Nog niets gekozen: dubbel met de eerste speelduur van de speler (anders 1 uur).
+    if (!baanKeuze) { const r0 = ik(); baanKeuze = { soort: 'dubbel', duur: r0 && r0.duren && r0.duren.includes('60') ? '60' : r0 && r0.duren && r0.duren[0] === '90' ? '90' : '60' }; }
     const run = ++banenRun;
     const dag = $('kies-dag').value, slot = $('kies-van').value + '-' + $('kies-tot').value;
     const r = ik();
-    const live = clubs.some((c) => c.live) ? await haalLive(dag, slot) : null;
+    const { soort, duur } = baanKeuze;
+    const deel = soort === 'enkel' ? 2 : 4;
+    document.querySelectorAll('.baansoort button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.soort === soort && b.dataset.duur === duur)));
+    const live = clubs.some((c) => c.live) ? await haalLive(dag, slot, soort) : null;
     if (run !== banenRun) return;
-    const duren = r ? r.duren : ['90', '60'];
+    const duren = [duur];
     const rijen = clubs.map((c) => ({ c, st: P.status(c, dag, slot, today), p: P.prijs(c, 60, dag, slot), v: r ? P.voorkeurVan(r, c.id, dag) : null, lv: c.live ? liveVoor(live, c, duren, slot) : null }));
-    const pp = (x) => (x.lv ? (x.lv.tijden ? x.lv.tijden[0].prijs / 4 : null) : x.st.soort === 'boekbaar' && x.p ? x.p.perPersoon : null);
+    const pp = (x) => (x.lv ? (x.lv.tijden ? Math.min(...x.lv.tijden.map((t) => t.prijs)) / deel : null) : x.st.soort === 'boekbaar' && x.p ? x.p.perPersoon : null);
     const kandidaten = rijen.filter((x) => pp(x) != null && x.v !== 'niet');
     const min = kandidaten.length ? Math.min(...kandidaten.map(pp)) : null;
     $('banen').replaceChildren(
@@ -1580,7 +1615,7 @@
         const goedkoopst = min != null && kandidaten.includes(x) && pp(x) === min;
         return h('tr', { class: goedkoopst ? 'goedkoopst' : '' },
           h('td', {}, h('a', { href: x.c.boeken, target: '_blank', rel: 'noopener' }, x.c.naam), goedkoopst ? h('span', { class: 'badge' }, 'goedkoopst') : null, x.c.type === 'outdoor' ? h('div', { class: 'hint' }, 'buitenbanen') : null),
-          h('td', {}, x.lv ? liveRegel(x.c, x.lv, dag) : [statusTekst(x.c, x.st), h('div', { class: 'boekrij' }, boekKnop(x.c, x.st))]));
+          h('td', {}, x.lv ? liveRegel(x.c, x.lv, dag, soort) : [statusTekst(x.c, x.st), h('div', { class: 'boekrij' }, boekKnop(x.c, x.st))]));
       })));
   }
 
@@ -1738,7 +1773,7 @@
     try {
       const r = await fetch('/api/profiel', {
         method: 'PUT', headers: headers({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ naam, niveau, wensNiveaus, duren, frequentie: $('frequentie').value, rustDagen: Number($('rust-dagen').value), clubVoorkeur, mailAan: $('mail-aan').checked, herinneringAan: $('herinnering-aan').checked, boekBereid: $('boek-bereid').checked, telefoon: $('telefoon').value.trim() })
+        body: JSON.stringify({ naam, niveau, wensNiveaus, duren, frequentie: $('frequentie').value, rustDagen: Number($('rust-dagen').value), clubVoorkeur, mailAan: $('mail-aan').checked, boekBereid: $('boek-bereid').checked, telefoon: $('telefoon').value.trim() })
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.fout || 'Opslaan mislukt.');

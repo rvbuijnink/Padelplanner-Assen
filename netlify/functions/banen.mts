@@ -1,5 +1,6 @@
 // Live vrije padelbanen bij clubs met een openbaar leesbaar boekingssysteem.
 // GET /api/banen?datum=YYYY-MM-DD&slot=19:00-22:00 (of een oud dagdeel zoals avond2)
+// Optioneel &soort=enkel voor enkelbanen (2 spelers); standaard dubbelbanen (4 spelers).
 //
 // Ondersteund:
 // - RacketIQ (Valley Padel Assen, Padel Rolde): per begintijd de vrije banen, daarom vragen we
@@ -81,8 +82,9 @@ async function haal(url: string, extra: Record<string, string> = {}) {
 }
 
 type Baan = { id: string; naam: string; prijzen: Record<string, number> };
+type Soort = "dubbel" | "enkel";
 
-async function racketIq(k: Koppeling, datum: string, slot: string) {
+async function racketIq(k: Koppeling, datum: string, slot: string, soort: Soort) {
   const basis = `https://${k.host}/web/api/group/${k.groupId}/v2/bookings`;
   const overzicht: any = await gecachet(`ov:${k.id}:${datum}`, () => haal(`${basis}/simpleOverview?date=${datum}`));
   const boekbaarTot: string | null = overzicht?.bookableUntil ?? null;
@@ -99,8 +101,9 @@ async function racketIq(k: Koppeling, datum: string, slot: string) {
       const banen: Baan[] = [];
       for (const c of d?.court_availability ?? []) {
         const baan = c.court ?? {};
-        // Alleen dubbelbanen (4 spelers) die niet uitgeschakeld zijn.
-        if (baan.disabled || baan.sport !== "padel" || Number(baan.max_players) < 4) continue;
+        // Dubbelbanen (4 spelers) of enkelbanen (2 spelers) die niet uitgeschakeld zijn.
+        if (baan.disabled || baan.sport !== "padel") continue;
+        if ((Number(baan.max_players) >= 4 ? "dubbel" : "enkel") !== soort) continue;
         const prijzen: Record<string, number> = {};
         for (const du of c.durations ?? []) {
           const vrij = (du.availability ?? []).find((a: any) => String(a.start_date_time).slice(11, 16) === tijd);
@@ -131,7 +134,7 @@ function perBegintijd(vrij: Vrij[], slot: string) {
 }
 
 // ---- Peakz (Foys) ----
-async function peakz(datum: string, slot: string) {
+async function peakz(datum: string, slot: string, soort: Soort) {
   const url =
     `https://api.foys.io/court-booking/public/api/v1/locations/search?reservationTypeId=${PEAKZ.reserveringstype}` +
     `&locationId=${PEAKZ.locatie}&playingTimes=60&playingTimes=90&date=${datum}`;
@@ -141,7 +144,8 @@ async function peakz(datum: string, slot: string) {
   if (!loc) return { live: true, boekbaar: false, boekbaarTot: null, boekingsLink: PEAKZ.link, starts: [] };
   const vrij: Vrij[] = [];
   for (const baan of loc.inventoryItemsTimeSlots ?? []) {
-    if (!/double/i.test(String(baan.type ?? baan.inventoryItemType?.name ?? ""))) continue; // alleen dubbelbanen
+    const type = String(baan.type ?? baan.inventoryItemType?.name ?? "");
+    if (!(soort === "enkel" ? /single/i : /double/i).test(type)) continue;
     for (const t of baan.timeSlots ?? []) {
       if (!t.isAvailable || String(t.startTime).slice(0, 10) !== datum) continue;
       vrij.push({ tijd: String(t.startTime).slice(11, 16), duur: Number(t.duration), baanId: String(baan.id), naam: String(baan.name), prijs: Number(t.price) });
@@ -189,13 +193,13 @@ async function mpHtml(club: MpClub, updates: Record<string, unknown>, opnieuw = 
   if (typeof html !== "string") throw new Error("Meet & Play: onverwacht antwoord");
   return html;
 }
-// Vrije dubbelbanen uit de HTML van één begintijd.
-function leesMpSlots(html: string, tijd: string): Vrij[] {
+// Vrije dubbel- of enkelbanen uit de HTML van één begintijd.
+function leesMpSlots(html: string, tijd: string, soort: Soort): Vrij[] {
   const vrij: Vrij[] = [];
   const secties = html.split(/<div class="mp-court-type"/).slice(1);
   for (const sectie of secties) {
-    const soort = /wire:key="court-type-([^"]+)"/.exec(sectie)?.[1] ?? "";
-    if (!/dubbel/i.test(soort)) continue;
+    const type = /wire:key="court-type-([^"]+)"/.exec(sectie)?.[1] ?? "";
+    if (!(soort === "enkel" ? /enkel|single/i : /dubbel|double/i).test(type)) continue;
     for (const blok of sectie.split(/class="timeslot-container"/).slice(1)) {
       const t = /timeslot-time">\s*(\d{2}:\d{2})\s*-\s*(\d{2}:\d{2})\s*<small>\s*(\d+)\s*minuten/.exec(blok);
       const naam = /timeslot-name">\s*([^<]+?)\s*</.exec(blok)?.[1];
@@ -206,7 +210,7 @@ function leesMpSlots(html: string, tijd: string): Vrij[] {
   }
   return vrij;
 }
-async function meetAndPlay(club: MpClub, datum: string, slot: string) {
+async function meetAndPlay(club: MpClub, datum: string, slot: string, soort: Soort) {
   const vandaag = new Date().toISOString().slice(0, 10);
   const boekbaarTot = new Date(Date.parse(vandaag) + club.horizonDagen * 86400000).toISOString().slice(0, 10);
   if (datum > boekbaarTot) return { live: true, boekbaar: false, boekbaarTot, boekingsLink: club.pagina, starts: [] };
@@ -218,9 +222,11 @@ async function meetAndPlay(club: MpClub, datum: string, slot: string) {
   const tijden = begintijden(slot).filter((t) => beschikbaar.has(t));
   const vrij = (
     await Promise.all(
-      tijden.map((tijd) =>
-        gecachet(`mp:${club.id}:${datum}:${tijd}`, async () =>
-          leesMpSlots(await mpHtml(club, { date: mpDatum, tenantSportId: club.padelSportId, time: tijd }), tijd)
+      tijden.map(async (tijd) =>
+        leesMpSlots(
+          await gecachet(`mp:${club.id}:${datum}:${tijd}`, () => mpHtml(club, { date: mpDatum, tenantSportId: club.padelSportId, time: tijd })),
+          tijd,
+          soort
         )
       )
     )
@@ -237,7 +243,7 @@ const json = (data: unknown, status = 200, cache = false) =>
       ...(cache
         ? {
             "netlify-cdn-cache-control": "public, durable, s-maxage=600, stale-while-revalidate=300",
-            "netlify-vary": "query=datum|slot",
+            "netlify-vary": "query=datum|slot|soort",
           }
         : { "netlify-cdn-cache-control": "no-store" }),
     },
@@ -249,6 +255,7 @@ export default async (req: Request) => {
   const slot = url.searchParams.get("slot") ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datum)) return json({ fout: "Ongeldige datum." }, 400);
   if (!leesSlot(slot)) return json({ fout: "Ongeldig tijdvak." }, 400);
+  const soort: Soort = url.searchParams.get("soort") === "enkel" ? "enkel" : "dubbel";
   const vandaag = new Date().toISOString().slice(0, 10);
   const dagen = (Date.parse(datum) - Date.parse(vandaag)) / 86400000;
   if (dagen < -1 || dagen > 60) return json({ fout: "Datum ligt buiten het bereik." }, 400);
@@ -256,9 +263,9 @@ export default async (req: Request) => {
   const clubs: Record<string, unknown> = {};
   let alleGelukt = true;
   const bronnen: [string, () => Promise<unknown>][] = [
-    ...KOPPELINGEN.map((k): [string, () => Promise<unknown>] => [k.id, () => racketIq(k, datum, slot)]),
-    [PEAKZ.id, () => peakz(datum, slot)],
-    ...MEET_AND_PLAY.map((c): [string, () => Promise<unknown>] => [c.id, () => meetAndPlay(c, datum, slot)]),
+    ...KOPPELINGEN.map((k): [string, () => Promise<unknown>] => [k.id, () => racketIq(k, datum, slot, soort)]),
+    [PEAKZ.id, () => peakz(datum, slot, soort)],
+    ...MEET_AND_PLAY.map((c): [string, () => Promise<unknown>] => [c.id, () => meetAndPlay(c, datum, slot, soort)]),
   ];
   await Promise.all(
     bronnen.map(async ([id, haalOp]) => {
@@ -277,7 +284,7 @@ export default async (req: Request) => {
     })
   );
   // Alleen cachen op de CDN als alles gelukt is, zodat een storing niet 10 minuten blijft hangen.
-  return json({ datum, slot, opgehaald: new Date().toISOString(), clubs }, 200, alleGelukt);
+  return json({ datum, slot, soort, opgehaald: new Date().toISOString(), clubs }, 200, alleGelukt);
 };
 
 export const config = { path: "/api/banen" };
